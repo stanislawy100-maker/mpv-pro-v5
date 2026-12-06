@@ -4,26 +4,30 @@ from app.config import settings
 from app.main import app
 
 
-def order_payload(order_id):
+def order_payload(order_id, equity=10000, risk_percent=1):
     return {
         "ticker": "EURUSD",
         "market": "forex",
         "side": "BUY",
         "entry": 100,
         "stop_loss": 95,
-        "equity": 10000,
-        "risk_percent": 1,
+        "equity": equity,
+        "risk_percent": risk_percent,
         "client_order_id": order_id,
     }
 
 
-def create_and_lose(client, order_id):
-    created = client.post("/paper/orders", json=order_payload(order_id))
+def create_and_lose(client, order_id, equity=10000, risk_percent=1):
+    created = client.post(
+        "/paper/orders",
+        json=order_payload(order_id, equity=equity, risk_percent=risk_percent),
+    )
     assert created.status_code == 200
     order = created.json()["order"]
     closed = client.post(f"/paper/orders/{order['order_id']}/close", json={"close_price": 95})
     assert closed.status_code == 200
-    assert closed.json()["order"]["pnl_estimate"] == -100
+    expected_pnl = -(equity * risk_percent / 100.0)
+    assert closed.json()["order"]["pnl_estimate"] == expected_pnl
 
 
 def test_emergency_halt_blocks_new_paper_orders(monkeypatch, tmp_path):
@@ -57,16 +61,22 @@ def test_daily_loss_limit_blocks_new_paper_orders(monkeypatch, tmp_path):
 
 def test_consecutive_loss_limit_blocks_new_paper_orders(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "emergency_halt", False)
-    monkeypatch.setattr(settings, "max_daily_loss_percent", 10.0)
+    # Stay within the approved <=2% config ceiling; use 0.5% per-trade risk so
+    # two losses trip the consecutive-loss streak without hitting the daily %.
+    monkeypatch.setattr(settings, "max_daily_loss_percent", 2.0)
     monkeypatch.setattr(settings, "max_consecutive_losses", 2)
     monkeypatch.setattr(settings, "database_url", f"sqlite:///{tmp_path / 'streak-loss.db'}")
     with TestClient(app) as client:
-        create_and_lose(client, "streak-loss-1")
-        create_and_lose(client, "streak-loss-2")
+        create_and_lose(client, "streak-loss-1", risk_percent=0.5)
+        create_and_lose(client, "streak-loss-2", risk_percent=0.5)
         status = client.get("/risk/status?equity=10000")
-        blocked = client.post("/paper/orders", json=order_payload("streak-loss-3"))
+        blocked = client.post(
+            "/paper/orders",
+            json=order_payload("streak-loss-3", risk_percent=0.5),
+        )
 
     assert status.json()["risk_state"]["consecutive_losses"] == 2
     assert status.json()["risk_state"]["consecutive_loss_limit_reached"] is True
+    assert status.json()["risk_state"]["daily_loss_limit_reached"] is False
     assert blocked.status_code == 409
     assert blocked.json()["detail"]["risk_state"]["consecutive_loss_limit_reached"] is True

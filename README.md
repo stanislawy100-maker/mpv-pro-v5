@@ -71,11 +71,11 @@ Twelve Data's Basic plan is listed as free with 8 API credits per minute and 800
 
 Set these environment variables:
 
-- `MAX_DAILY_LOSS_PERCENT=3`: block new paper orders after estimated realized losses reach this percentage of the equity supplied with the request.
+- `MAX_DAILY_LOSS_PERCENT=2`: block new paper orders after estimated realized losses reach this percentage of the equity supplied with the request. Configuration must be greater than `0` and at most `2`; values outside that range are rejected at startup. Default is `2`.
 - `MAX_CONSECUTIVE_LOSSES=3`: block new paper orders after this many consecutive losing closed paper orders.
 - `EMERGENCY_HALT=true`: immediately block new paper orders and suppress trade plans from automatic signal evaluation.
 
-These controls only govern the paper ledger and estimated gross P&L. They are not a substitute for broker-side protections and do not govern any live trading, which is not implemented. The daily limit uses UTC calendar days; estimated P&L excludes costs.
+These controls only govern the **paper** ledger and estimated gross P&L. This is a legacy paper-risk estimate, not the durable portfolio-wide UTC start-of-day drawdown halt from the approved engineering specification. They are not a substitute for broker-side protections and do not govern any live trading, which is not implemented or enabled. The daily limit uses UTC calendar days; estimated P&L excludes fees, funding, and unrealized P&L.
 
 ## Trading styles
 
